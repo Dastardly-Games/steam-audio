@@ -1183,10 +1183,16 @@ FMOD_RESULT F_CALL process(FMOD_DSP_STATE* state,
         }
         effect->prevDirectMixLevel = effect->directMixLevel;
 
+        // static int sa_spat_log = 0;
         if (effect->simulationSource[0])
         {
             IPLSimulationOutputs simulationOutputs{};
             iplSourceGetOutputs(effect->simulationSource[0], static_cast<IPLSimulationFlags>(IPL_SIMULATIONFLAGS_REFLECTIONS | IPL_SIMULATIONFLAGS_PATHING), &simulationOutputs);
+
+            // if (sa_spat_log++ < 5)
+            //     fprintf(stderr, "SA spat: src=%p applyRefl=%d initFlags=%d RT60=(%.3f,%.3f,%.3f)\n",
+            //         (void*)effect->simulationSource[0], (int)effect->applyReflections, (int)initFlags,
+            //         simulationOutputs.reflections.reverbTimes[0], simulationOutputs.reflections.reverbTimes[1], simulationOutputs.reflections.reverbTimes[2]);
 
             if (effect->applyReflections &&
                 (initFlags & INIT_REFLECTIONAUDIOBUFFERS) && (initFlags & INIT_REFLECTIONEFFECT) && (initFlags && INIT_AMBISONICSEFFECT))

@@ -208,27 +208,35 @@ bool OverlapSaveConvolutionEffect::apply(const OverlapSaveConvolutionEffectParam
     mFFT.applyForward(mDryBlock.data(), mFFTDryBlocks[mDryBlockIndex]);
 
     auto numBlocks = OverlapSaveConvolutionEffect::numBlocks(mFrameSize, mIRSize);
+    auto spectrumCount = static_cast<int>(mFFTDryBlocks.size(1));
 
     auto crossfade = params.fftIR->updateReadBuffer();
     if (crossfade)
     {
+        // Clamp iteration to the IR's actual dimensions to prevent OOB access
+        // when the IR was partitioned with a different frame size than this effect.
+        auto irBlocks = std::min(numBlocks, params.fftIR->readBuffer->numBlocks());
+        auto irSpectrum = std::min(spectrumCount, params.fftIR->readBuffer->numSpectrumSamples());
+        auto prevBlocks = std::min(numBlocks, mPrevFFTIR->numBlocks());
+        auto prevSpectrum = std::min(spectrumCount, mPrevFFTIR->numSpectrumSamples());
+
         mFFTWet.zero();
         for (auto i = 0; i < params.numChannels; ++i)
         {
-            for (auto j = 0; j < numBlocks; ++j)
+            for (auto j = 0; j < irBlocks; ++j)
             {
                 auto index = static_cast<int>((mDryBlockIndex + j) % mFFTDryBlocks.size(0));
-                ArrayMath::multiplyAccumulate(static_cast<int>(mFFTDryBlocks.size(1)), mFFTDryBlocks[index], (*params.fftIR->readBuffer)[i][j], mFFTWet[i]);
+                ArrayMath::multiplyAccumulate(irSpectrum, mFFTDryBlocks[index], (*params.fftIR->readBuffer)[i][j], mFFTWet[i]);
             }
         }
 
         mPrevFFTWet.zero();
         for (auto i = 0; i < params.numChannels; ++i)
         {
-            for (auto j = 0; j < numBlocks; ++j)
+            for (auto j = 0; j < prevBlocks; ++j)
             {
                 auto index = static_cast<int>((mDryBlockIndex + j) % mFFTDryBlocks.size(0));
-                ArrayMath::multiplyAccumulate(static_cast<int>(mFFTDryBlocks.size(1)), mFFTDryBlocks[index], (*mPrevFFTIR)[i][j], mPrevFFTWet[i]);
+                ArrayMath::multiplyAccumulate(prevSpectrum, mFFTDryBlocks[index], (*mPrevFFTIR)[i][j], mPrevFFTWet[i]);
             }
         }
 
@@ -236,13 +244,16 @@ bool OverlapSaveConvolutionEffect::apply(const OverlapSaveConvolutionEffectParam
     }
     else
     {
+        auto prevBlocks = std::min(numBlocks, mPrevFFTIR->numBlocks());
+        auto prevSpectrum = std::min(spectrumCount, mPrevFFTIR->numSpectrumSamples());
+
         mFFTWet.zero();
         for (auto i = 0; i < params.numChannels; ++i)
         {
-            for (auto j = 0; j < numBlocks; ++j)
+            for (auto j = 0; j < prevBlocks; ++j)
             {
                 auto index = static_cast<int>((mDryBlockIndex + j) % mFFTDryBlocks.size(0));
-                ArrayMath::multiplyAccumulate(static_cast<int>(mFFTDryBlocks.size(1)), mFFTDryBlocks[index], (*mPrevFFTIR)[i][j], mFFTWet[i]);
+                ArrayMath::multiplyAccumulate(prevSpectrum, mFFTDryBlocks[index], (*mPrevFFTIR)[i][j], mFFTWet[i]);
             }
         }
     }
@@ -380,14 +391,17 @@ void OverlapSaveConvolutionEffect::tail()
     mFFTWet.zero();
 
     auto numBlocks = OverlapSaveConvolutionEffect::numBlocks(mFrameSize, mIRSize);
+    auto prevBlocks = std::min(numBlocks, mPrevFFTIR->numBlocks());
+    auto prevSpectrum = std::min(static_cast<int>(mFFTDryBlocks.size(1)), mPrevFFTIR->numSpectrumSamples());
     auto offset = numBlocks - mNumTailBlocksRemaining;
 
     for (auto i = 0; i < mNumChannels; ++i)
     {
         for (auto j = 0; j < mNumTailBlocksRemaining; ++j)
         {
+            if (j + offset >= prevBlocks) break;
             auto index = static_cast<int>((mDryBlockIndex + j) % mFFTDryBlocks.size(0));
-            ArrayMath::multiplyAccumulate(static_cast<int>(mFFTDryBlocks.size(1)), mFFTDryBlocks[index], (*mPrevFFTIR)[i][j + offset], mFFTWet[i]);
+            ArrayMath::multiplyAccumulate(prevSpectrum, mFFTDryBlocks[index], (*mPrevFFTIR)[i][j + offset], mFFTWet[i]);
         }
     }
 
