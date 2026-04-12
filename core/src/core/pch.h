@@ -38,6 +38,8 @@
 #include <fstream>
 #include <functional>
 #include <future>
+#include <thread>
+#include <condition_variable>
 #include <iterator>
 #include <list>
 #include <map>
