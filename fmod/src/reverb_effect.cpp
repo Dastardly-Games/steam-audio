@@ -206,17 +206,28 @@ FMOD_RESULT F_CALL release(FMOD_DSP_STATE* state)
 {
     auto effect = reinterpret_cast<State*>(state->plugindata);
 
-    iplAudioBufferFree(gContext, &effect->inBuffer);
-    iplAudioBufferFree(gContext, &effect->monoBuffer);
-    iplAudioBufferFree(gContext, &effect->reflectionsBuffer);
-    iplAudioBufferFree(gContext, &effect->outBuffer);
+    // The per-DSP buffers/effects are allocated LAZILY (lazyInit / process) and
+    // ONLY when a Steam Audio context exists. On a no-audio host (headless CI
+    // bakes, dedicated servers) context/HRTF creation fails, so lazyInit bails
+    // and nothing is ever allocated — every handle here is still null. Freeing
+    // those never-allocated handles through a null context corrupts the heap
+    // ("realloc/malloc(): invalid size" -> SIGABRT), which kills the shared
+    // headless editor process and any task running in it (e.g. the VAT mesh
+    // bake). Only release what a valid context actually allocated.
+    if (effect && gContext)
+    {
+        if (effect->inBuffer.data) iplAudioBufferFree(gContext, &effect->inBuffer);
+        if (effect->monoBuffer.data) iplAudioBufferFree(gContext, &effect->monoBuffer);
+        if (effect->reflectionsBuffer.data) iplAudioBufferFree(gContext, &effect->reflectionsBuffer);
+        if (effect->outBuffer.data) iplAudioBufferFree(gContext, &effect->outBuffer);
 
-    iplReflectionEffectRelease(&effect->reflectionEffect);
-    iplAmbisonicsDecodeEffectRelease(&effect->ambisonicsEffect);
+        if (effect->reflectionEffect) iplReflectionEffectRelease(&effect->reflectionEffect);
+        if (effect->ambisonicsEffect) iplAmbisonicsDecodeEffectRelease(&effect->ambisonicsEffect);
 
-    gNewReverbSourceWritten = false;
-    iplSourceRelease(&gReverbSource[0]);
-    iplSourceRelease(&gReverbSource[1]);
+        gNewReverbSourceWritten = false;
+        iplSourceRelease(&gReverbSource[0]);
+        iplSourceRelease(&gReverbSource[1]);
+    }
 
     delete state->plugindata;
 

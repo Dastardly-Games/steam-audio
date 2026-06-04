@@ -485,23 +485,32 @@ FMOD_RESULT F_CALL release(FMOD_DSP_STATE* state)
 {
     auto effect = reinterpret_cast<State*>(state->plugindata);
 
-    iplAudioBufferFree(gContext, &effect->inBuffer);
-    iplAudioBufferFree(gContext, &effect->outBuffer);
-    iplAudioBufferFree(gContext, &effect->directBuffer);
-    iplAudioBufferFree(gContext, &effect->monoBuffer);
-    iplAudioBufferFree(gContext, &effect->reflectionsBuffer);
-    iplAudioBufferFree(gContext, &effect->reflectionsSpatializedBuffer);
+    // Per-DSP buffers/effects are allocated LAZILY and only when a Steam Audio
+    // context exists. On a no-audio host (headless CI bakes, dedicated servers)
+    // context creation fails, nothing is allocated, and freeing the still-null
+    // handles through a null context corrupts the heap -> SIGABRT, killing the
+    // shared headless editor (and tasks in it, e.g. the VAT mesh bake). Only
+    // release what a valid context actually allocated. (Same fix as reverb_effect.)
+    if (effect && gContext)
+    {
+        if (effect->inBuffer.data) iplAudioBufferFree(gContext, &effect->inBuffer);
+        if (effect->outBuffer.data) iplAudioBufferFree(gContext, &effect->outBuffer);
+        if (effect->directBuffer.data) iplAudioBufferFree(gContext, &effect->directBuffer);
+        if (effect->monoBuffer.data) iplAudioBufferFree(gContext, &effect->monoBuffer);
+        if (effect->reflectionsBuffer.data) iplAudioBufferFree(gContext, &effect->reflectionsBuffer);
+        if (effect->reflectionsSpatializedBuffer.data) iplAudioBufferFree(gContext, &effect->reflectionsSpatializedBuffer);
 
-    iplPanningEffectRelease(&effect->panningEffect);
-    iplBinauralEffectRelease(&effect->binauralEffect);
-    iplDirectEffectRelease(&effect->directEffect);
-    iplReflectionEffectRelease(&effect->reflectionEffect);
-    iplPathEffectRelease(&effect->pathEffect);
-    iplAmbisonicsDecodeEffectRelease(&effect->ambisonicsEffect);
+        if (effect->panningEffect) iplPanningEffectRelease(&effect->panningEffect);
+        if (effect->binauralEffect) iplBinauralEffectRelease(&effect->binauralEffect);
+        if (effect->directEffect) iplDirectEffectRelease(&effect->directEffect);
+        if (effect->reflectionEffect) iplReflectionEffectRelease(&effect->reflectionEffect);
+        if (effect->pathEffect) iplPathEffectRelease(&effect->pathEffect);
+        if (effect->ambisonicsEffect) iplAmbisonicsDecodeEffectRelease(&effect->ambisonicsEffect);
 
-    effect->newSimulationSourceWritten = false;
-    iplSourceRelease(&effect->simulationSource[0]);
-    iplSourceRelease(&effect->simulationSource[1]);
+        effect->newSimulationSourceWritten = false;
+        iplSourceRelease(&effect->simulationSource[0]);
+        iplSourceRelease(&effect->simulationSource[1]);
+    }
 
     delete state->plugindata;
 

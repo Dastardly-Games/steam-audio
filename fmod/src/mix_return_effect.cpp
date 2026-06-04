@@ -211,12 +211,19 @@ FMOD_RESULT F_CALL release(FMOD_DSP_STATE* state)
 {
     auto effect = reinterpret_cast<State*>(state->plugindata);
 
-    iplAudioBufferFree(gContext, &effect->reflectionsBuffer);
-    iplAudioBufferFree(gContext, &effect->inBuffer);
-    iplAudioBufferFree(gContext, &effect->outBuffer);
+    // Only release what a valid Steam Audio context actually allocated: on a
+    // no-audio host nothing was allocated (context creation failed), and freeing
+    // the still-null handles through a null context corrupts the heap -> SIGABRT.
+    // (Same fix as reverb_effect / spatialize_effect.)
+    if (effect && gContext)
+    {
+        if (effect->reflectionsBuffer.data) iplAudioBufferFree(gContext, &effect->reflectionsBuffer);
+        if (effect->inBuffer.data) iplAudioBufferFree(gContext, &effect->inBuffer);
+        if (effect->outBuffer.data) iplAudioBufferFree(gContext, &effect->outBuffer);
 
-    iplReflectionMixerRelease(&effect->reflectionMixer);
-    iplAmbisonicsDecodeEffectRelease(&effect->ambisonicsEffect);
+        if (effect->reflectionMixer) iplReflectionMixerRelease(&effect->reflectionMixer);
+        if (effect->ambisonicsEffect) iplAmbisonicsDecodeEffectRelease(&effect->ambisonicsEffect);
+    }
 
     delete state->plugindata;
 
